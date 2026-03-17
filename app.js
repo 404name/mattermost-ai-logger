@@ -17,6 +17,9 @@ const state = {
   syncCount: 0,
   syncTimer: null,
   lastSyncAt: '未开始',
+  sdkClient: null,
+  mmConnected: false,
+  mmConnectionError: '',
 };
 
 const conversations = {
@@ -405,6 +408,66 @@ function runMockSync() {
   }, 420);
 }
 
+function mapRemoteConversation(channel) {
+  const isDM = channel.type === 'D' || channel.type === 'G';
+  const name = channel.display_name || channel.name || channel.id;
+  return {
+    id: channel.id,
+    type: isDM ? 'dm' : 'channel',
+    name,
+    handle: isDM ? `@${name}` : `#${channel.name || name}`,
+    summary: channel.purpose || channel.header || '来自 Mattermost API 的会话',
+    updatedAt: '刚刚',
+    unread: 0,
+  };
+}
+
+function mapRemotePost(post) {
+  const time = new Date(post.create_at || Date.now());
+  return {
+    id: post.id,
+    author: post.user_id || 'Mattermost User',
+    nickname: 'M',
+    color: '#1f4fd7',
+    time: `${time.getHours().toString().padStart(2, '0')}:${time.getMinutes().toString().padStart(2, '0')}`,
+    content: post.message || '(空消息)',
+  };
+}
+
+async function fetchConversationMessages(conversationId, page = 0) {
+  if (!state.sdkClient) return;
+  const postsResp = await state.sdkClient.getPostsForChannel(conversationId, page, 30);
+  const ordered = (postsResp.order || []).slice().reverse();
+  messagesByConversation[conversationId] = ordered
+    .map((postId) => postsResp.posts?.[postId])
+    .filter(Boolean)
+    .map(mapRemotePost);
+}
+
+async function hydrateFromMattermost() {
+  if (!state.sdkClient) throw new Error('SDK 客户端未初始化');
+  const me = await state.sdkClient.getMe();
+  const teams = await state.sdkClient.getTeamsForUser(me.id);
+  const team = teams?.[0];
+  if (!team) throw new Error('当前用户没有可用团队');
+
+  const channels = await state.sdkClient.getChannelsForTeamForUser(me.id, team.id, 0, 60);
+  const dms = await state.sdkClient.getDirectMessageChannels(me.id);
+
+  conversations.channels = (channels || []).filter((item) => item.type !== 'D' && item.type !== 'G').map(mapRemoteConversation);
+  conversations.dms = (dms || []).map(mapRemoteConversation);
+
+  const firstConversation = conversations.channels[0] || conversations.dms[0];
+  if (!firstConversation) throw new Error('没有可展示的会话');
+  state.selectedConversationId = firstConversation.id;
+  await fetchConversationMessages(firstConversation.id, 0);
+}
+
+function updateConnectionBadge() {
+  elements.dockConfigState.textContent = state.mmConnected ? '已连接' : '待配置';
+  elements.dockConfigState.className = `dock-pill ${state.mmConnected ? 'success' : 'warning'}`;
+}
+
 function openTerminalMock() {
   state.claudeConnected = true;
   updateAiState();
@@ -459,9 +522,11 @@ function bindEvents() {
     if (conversationButton) {
       state.selectedConversationId = conversationButton.dataset.conversationId;
       state.loadedMessageCount = 8;
-      renderNavList();
-      renderMessages();
-      renderSkillTargets();
+      Promise.resolve(fetchConversationMessages(state.selectedConversationId)).finally(() => {
+        renderNavList();
+        renderMessages();
+        renderSkillTargets();
+      });
       return;
     }
 
@@ -523,9 +588,48 @@ function bindEvents() {
   elements.closeSyncModal.addEventListener('click', closeSyncModal);
 
   elements.testDimBtn.addEventListener('click', () => {
-    state.dimConfigured = Boolean(elements.mmUrl.value.trim() && elements.mmToken.value.trim());
-    elements.syncStatusText.textContent = state.dimConfigured ? 'DIM 检测通过，等待开始同步' : 'DIM 信息不完整';
+    const hasSdk = typeof window.MattermostApiClient === 'function';
+    const url = elements.mmUrl.value.trim();
+    const token = elements.mmToken.value.trim();
+    state.dimConfigured = Boolean(url && token);
+    state.mmConnected = false;
+    state.mmConnectionError = '';
+
+    if (!hasSdk) {
+      elements.syncStatusText.textContent = 'SDK 未加载，无法连接';
+      updateSyncUI();
+      updateConnectionBadge();
+      return;
+    }
+
+    if (!state.dimConfigured) {
+      elements.syncStatusText.textContent = 'DIM 信息不完整';
+      updateSyncUI();
+      updateConnectionBadge();
+      return;
+    }
+
+    state.sdkClient = new window.MattermostApiClient(url, token);
+    elements.syncStatusText.textContent = '正在验证 Mattermost 连接...';
     updateSyncUI();
+
+    hydrateFromMattermost()
+      .then(() => {
+        state.mmConnected = true;
+        elements.syncStatusText.textContent = '连接成功，已通过 SDK 拉取会话和消息';
+        renderNavList();
+        renderMessages();
+        renderSkillTargets();
+      })
+      .catch((error) => {
+        state.mmConnected = false;
+        state.mmConnectionError = error.message;
+        elements.syncStatusText.textContent = `连接失败：${error.message}`;
+      })
+      .finally(() => {
+        updateConnectionBadge();
+        updateSyncUI();
+      });
   });
 
   elements.startSyncBtn.addEventListener('click', () => {
