@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>mattermost聊天记录工具-AI版</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="workspace-rail">
+        <div class="workspace-brand">
+          <div class="logo">M</div>
+        </div>
+        <div class="workspace-list">
+          <button class="workspace-pill active">vt</button>
+          <button class="workspace-pill">ops</button>
+          <button class="workspace-pill">rd</button>
+        </div>
+        <button class="rail-action">+</button>
+      </aside>
+
+      <aside class="sidebar">
+        <div class="sidebar-top-stack">
+          <button id="syncDock" class="sync-dock inline-sync-dock" type="button">
+            <div class="sync-dock-top">
+              <strong>同步面板</strong>
+              <span id="dockConfigState" class="dock-pill warning">待配置</span>
+            </div>
+            <div class="dock-meta">
+              <span id="dockSyncStatus">等待开始同步</span>
+              <span id="dockSyncCount">0 条</span>
+            </div>
+            <div class="dock-progress dark-progress">
+              <div id="dockProgressBar" class="dock-progress-fill"></div>
+            </div>
+          </button>
+
+          <div class="search-input dark-input sticky-search">
+            <span>🔎</span>
+            <input id="sidebarSearch" type="text" placeholder="搜索频道或私聊" />
+          </div>
+        </div>
+
+        <div class="sidebar-title-row">
+          <div>
+            <div class="header-label">Messages</div>
+            <h1>消息记录</h1>
+          </div>
+          <span class="sidebar-badge">本地归档</span>
+        </div>
+
+        <section class="list-section">
+          <div class="section-title">
+            <span>频道</span>
+            <span id="channelCount">0</span>
+          </div>
+          <div id="channelList" class="nav-list"></div>
+          <button id="moreChannels" class="load-more-btn">加载更多频道</button>
+        </section>
+
+        <section class="list-section">
+          <div class="section-title">
+            <span>私聊</span>
+            <span id="dmCount">0</span>
+          </div>
+          <div id="dmList" class="nav-list"></div>
+          <button id="moreDMs" class="load-more-btn">加载更多私聊</button>
+        </section>
+      </aside>
+
+      <main class="main-panel">
+        <header class="topbar">
+          <div class="topbar-left">
+            <div>
+              <h2 id="conversationTitle">Town Square</h2>
+              <p id="conversationMeta">频道 · 1289 条已同步消息</p>
+            </div>
+          </div>
+          <div class="topbar-actions">
+            <div class="search-input wide light-input">
+              <span>🔎</span>
+              <input id="messageSearch" type="text" placeholder="搜索当前频道或全部消息" />
+            </div>
+            <select id="searchScope" class="select-input">
+              <option value="current">当前会话</option>
+              <option value="all">全部会话</option>
+            </select>
+            <button class="primary-outline">导出 Markdown</button>
+          </div>
+        </header>
+
+        <section class="conversation-panel">
+          <div class="message-toolbar">
+            <div class="filter-pills" id="timeFilters">
+              <button class="filter-pill active" data-filter="all">全部</button>
+              <button class="filter-pill" data-filter="today">今天</button>
+              <button class="filter-pill" data-filter="3d">3 天内</button>
+              <button class="filter-pill" data-filter="7d">7 天内</button>
+            </div>
+            <button id="loadHistory" class="ghost-btn light">加载更早本地记录</button>
+          </div>
+
+          <div id="searchHint" class="search-hint hidden"></div>
+          <div id="messageList" class="message-list"></div>
+
+          <div class="composer-bar">
+            <div class="composer-placeholder">当前为只读原型，下一阶段会接入本地归档与真实同步</div>
+          </div>
+        </section>
+      </main>
+
+      <aside class="ai-panel">
+        <div class="panel-header">
+          <div class="panel-tabs" id="panelTabs">
+            <button class="panel-tab active" data-panel-tab="ai">AI</button>
+            <button class="panel-tab" data-panel-tab="skills">Skills</button>
+            <button class="panel-tab" data-panel-tab="library">经验库</button>
+          </div>
+          <span class="status-badge success" id="aiStatusBadge">已就绪</span>
+        </div>
+
+        <section class="tab-panel active" data-panel="ai">
+          <section class="ai-hero-card">
+            <div class="ai-hero-top">
+              <div>
+                <div class="header-label">Local AI</div>
+                <h3>claude</h3>
+              </div>
+              <button id="connectLocalAiBtn" class="primary-btn">打开终端</button>
+            </div>
+            <p class="hero-copy">连接成功后默认打开本地终端，并执行 `claude`。后续这里会接入“发送当前会话上下文”的真实能力。</p>
+            <div class="ai-stat-grid">
+              <div class="stat-card">
+                <span>连接状态</span>
+                <strong id="claudeStateText">待命中</strong>
+              </div>
+              <div class="stat-card">
+                <span>当前上下文</span>
+                <strong id="claudeConversationHint">Town Square</strong>
+              </div>
+            </div>
+            <div class="quick-actions">
+              <button class="quick-action">分析当前会话</button>
+              <button class="quick-action">带时间范围发送</button>
+              <button class="quick-action">生成摘要模板</button>
+            </div>
+          </section>
+
+          <section class="prompt-card">
+            <div class="section-title solo dark">建议投喂</div>
+            <div class="prompt-item">
+              <strong>复盘模式</strong>
+              <span>总结关键结论、决策点、风险项与待办</span>
+            </div>
+            <div class="prompt-item">
+              <strong>问答模式</strong>
+              <span>从聊天记录中提炼高价值 QA</span>
+            </div>
+            <div class="prompt-item">
+              <strong>经验模式</strong>
+              <span>沉淀经验项并建议标签</span>
+            </div>
+          </section>
+        </section>
+
+        <section class="tab-panel" data-panel="skills">
+          <section class="skills-card refined">
+            <div class="skills-top">
+              <div>
+                <div class="header-label">Skill Presets</div>
+                <h3>预设分析技能</h3>
+              </div>
+            </div>
+
+            <div class="skill-grid" id="skillGrid">
+              <button class="skill-item active" data-skill="daily-summary">
+                <strong>某天聊天重点</strong>
+                <span>提炼当天主题、结论和待办</span>
+              </button>
+              <button class="skill-item" data-skill="channel-window">
+                <strong>某群某时间段</strong>
+                <span>追踪问题演进和关键节点</span>
+              </button>
+              <button class="skill-item" data-skill="qa-extract">
+                <strong>QA 提炼</strong>
+                <span>抽取高价值问答对</span>
+              </button>
+              <button class="skill-item" data-skill="experience-extract">
+                <strong>经验项提炼</strong>
+                <span>沉淀最佳实践并打标签</span>
+              </button>
+            </div>
+
+            <div class="skill-form refined-form">
+              <label>
+                <span>目标会话</span>
+                <select id="skillTarget"></select>
+              </label>
+              <label>
+                <span>时间范围</span>
+                <select id="skillTimeframe">
+                  <option value="today">今天</option>
+                  <option value="3d">最近 3 天</option>
+                  <option value="7d">最近 7 天</option>
+                  <option value="custom">自定义时间段</option>
+                </select>
+              </label>
+              <button id="runSkillBtn" class="primary-btn full">运行技能并写入经验库</button>
+            </div>
+          </section>
+        </section>
+
+        <section class="tab-panel" data-panel="library">
+          <section class="insights-card refined">
+            <div class="library-top">
+              <div>
+                <div class="header-label">Insight Library</div>
+                <h3>经验库</h3>
+              </div>
+            </div>
+            <div class="search-input compact light-input">
+              <span>#</span>
+              <input id="tagSearch" type="text" placeholder="按标签查询，如：发布 / 故障" />
+            </div>
+            <div id="insightTags" class="tag-row"></div>
+            <div id="insightList" class="insight-list"></div>
+          </section>
+        </section>
+      </aside>
+    </div>
+
+    <div id="syncModal" class="modal-overlay visible">
+      <div class="sync-modal-card">
+        <div class="modal-head">
+          <div>
+            <div class="header-label">启动引导</div>
+            <h2>先配置 DIM 信息，再同步消息</h2>
+            <p>引导区默认折叠在右下角。点击后可重新打开这个同步面板。</p>
+          </div>
+          <button id="closeSyncModal" class="modal-close">✕</button>
+        </div>
+
+        <div class="config-grid two-column">
+          <label>
+            <span>DIM / Mattermost URL</span>
+            <input id="mmUrl" type="text" placeholder="https://mattermost.example.com" value="http://localhost:8065" />
+          </label>
+          <label>
+            <span>访问 Token</span>
+            <input id="mmToken" type="password" placeholder="PAT Token" value="mm-demo-token" />
+          </label>
+          <label>
+            <span>工作区名称</span>
+            <input id="entryWorkspace" type="text" placeholder="vt" value="vt" />
+          </label>
+          <label>
+            <span>本地 Claude 命令</span>
+            <input id="entryClaude" type="text" placeholder="claude" value="claude" />
+          </label>
+        </div>
+
+        <div class="sync-row align-start sync-range-row">
+          <span>同步范围</span>
+          <div class="chip-group" id="syncRangeGroup">
+            <button class="chip active" data-range="delta">差量同步</button>
+            <button class="chip" data-range="6m">最近半年</button>
+            <button class="chip" data-range="1y">最近一年</button>
+            <button class="chip" data-range="all">全部</button>
+          </div>
+        </div>
+
+        <div class="sync-actions-row">
+          <button id="testDimBtn" class="ghost-btn modal-btn">检测连接</button>
+          <button id="startSyncBtn" class="primary-btn">开始同步消息</button>
+        </div>
+
+        <div class="progress-card modal-progress-card">
+          <div class="sync-row">
+            <span id="syncStatusText">等待开始同步</span>
+            <span id="syncPercent">0%</span>
+          </div>
+          <div class="progress-track">
+            <div id="syncProgressBar" class="progress-fill"></div>
+          </div>
+          <div class="sync-meta-grid modal-meta-grid">
+            <span id="syncDescription">同步模式：差量同步</span>
+            <span id="lastSyncInfo">最后同步：未开始</span>
+            <span id="syncCountInfo">累计同步消息：0 条</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="terminalOverlay" class="terminal-overlay hidden">
+      <div class="terminal-window">
+        <div class="terminal-window-head">
+          <div class="terminal-title">
+            <span class="terminal-dot red"></span>
+            <span class="terminal-dot yellow"></span>
+            <span class="terminal-dot green"></span>
+            <strong>Local Terminal</strong>
+          </div>
+          <button id="closeTerminalBtn" class="modal-close dark-close">✕</button>
+        </div>
+        <div class="terminal-window-body">
+          <p><span class="terminal-prompt">$</span> claude</p>
+          <p>已打开本地终端，默认命令：<code>claude</code></p>
+          <p>当前会话上下文：<span id="terminalConversationHint">Town Square</span></p>
+          <p>原型阶段为终端窗口 mock，后续 Electron 版本会接真实本地 CLI。</p>
+        </div>
+      </div>
+    </div>
+
+    <script src="app.js"></script>
+  </body>
+</html>
